@@ -1,4 +1,4 @@
-# defer.c
+# defer.h
 
 `defer` in C99 w.out relying on any compiler extensions or any particular
 compiler features (no `__attribute__((cleanup))`), no inline assembly and in
