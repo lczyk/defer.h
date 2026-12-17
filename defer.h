@@ -120,39 +120,39 @@ static void defer_next_(void) {
 #pragma clang diagnostic pop
 #endif
 
-/* each test is a `test_*` function returning 0 on pass, listed in `tests` at the bottom.
+/* each test is a `test_*` function returning 0 on pass, listed in `defer_st_tests` at the bottom.
  * the functions under test sit right above the test that calls them.
  * the runner forks once per test, so no test sees state left behind by another */
 
-static char log_[256], why_[600];
-static const char *cur_;
-static int verbose_;
-static void say(const char *s) { strcat(log_, s); }
+static char defer_st_log[256], defer_st_why[600];
+static const char *defer_st_cur;
+static int defer_st_verbose;
+static void say(const char *s) { strcat(defer_st_log, s); }
 
 /* compares what was said so far against `want`, then clears it */
 static int logged(const char *want) {
-    int ok = !strcmp(log_, want);
-    if (!ok) sprintf(why_, "want \"%s\", got \"%s\"", want, log_);
-    log_[0] = 0;
+    int ok = !strcmp(defer_st_log, want);
+    if (!ok) sprintf(defer_st_why, "want \"%s\", got \"%s\"", want, defer_st_log);
+    defer_st_log[0] = 0;
     return ok;
 }
 
 /* -v has already printed the `Running ...` half of the line */
-static void failed(void) {
-    if (!verbose_) printf("Running %s... ", cur_);
+static void defer_st_failed(void) {
+    if (!defer_st_verbose) printf("Running %s... ", defer_st_cur);
     puts("fail");
 }
 
-static int fail_(const char *file, int line, const char *expr) {
-    failed();
+static int defer_st_expect_failed(const char *file, int line, const char *expr) {
+    defer_st_failed();
     printf("    %s:%d: %s\n", file, line, expr);
-    if (why_[0]) printf("    %s\n", why_);
+    if (defer_st_why[0]) printf("    %s\n", defer_st_why);
     return 1;
 }
 
-#define expect(cond)                                  \
-    do {                                              \
-        if (!(cond)) { return fail_(__FILE__, __LINE__, #cond); } \
+#define expect(cond)                                                    \
+    do {                                                                \
+        if (!(cond)) return defer_st_expect_failed(__FILE__, __LINE__, #cond); \
     } while (0)
 
 /**************************** basics ****************************/
@@ -330,11 +330,11 @@ static int test_overflow_aborts(void) {
 
 #define T(fn) {#fn, fn, 0}
 #define T_ABORTS(fn) {#fn, fn, 1}
-static const struct test {
+static const struct defer_st_test {
     const char *name;
     int (*fn)(void);
     int aborts;
-} tests[] = {
+} defer_st_tests[] = {
     T(test_lifo),
     T(test_early_return),
     T(test_conditional_defer),
@@ -351,15 +351,15 @@ static const struct test {
     T_ABORTS(test_overflow_aborts),
 };
 
-enum { ABORTED = 86, TIMEOUT_S = 10 };
+enum { DEFER_ST_ABORTED = 86, DEFER_ST_TIMEOUT_S = 10 };
 
 /* exiting from the handler reports the abort without macos writing a crash report for it */
-static void on_abort(int sig) {
+static void defer_st_on_abort(int sig) {
     (void)sig;
-    _exit(ABORTED);
+    _exit(DEFER_ST_ABORTED);
 }
 
-static int run_forked(const struct test *t) {
+static int defer_st_run_forked(const struct defer_st_test *t) {
     int st, code;
     fflush(stdout);
     pid_t pid = fork();
@@ -368,8 +368,8 @@ static int run_forked(const struct test *t) {
         return 1;
     }
     if (pid == 0) {
-        signal(SIGABRT, on_abort);
-        alarm(TIMEOUT_S);
+        signal(SIGABRT, defer_st_on_abort);
+        alarm(DEFER_ST_TIMEOUT_S);
         code = t->fn() != 0;
         fflush(stdout);
         _exit(code);
@@ -379,32 +379,32 @@ static int run_forked(const struct test *t) {
         return 1;
     }
     if (WIFSIGNALED(st)) {
-        failed();
+        defer_st_failed();
         printf("    killed by signal %d%s\n", WTERMSIG(st), WTERMSIG(st) == SIGALRM ? " (timed out)" : "");
         return 1;
     }
     code = WEXITSTATUS(st);
-    if (code == ABORTED && !t->aborts) {
-        failed();
+    if (code == DEFER_ST_ABORTED && !t->aborts) {
+        defer_st_failed();
         puts("    called abort()");
     }
     if (code == 0 && t->aborts) {
-        failed();
+        defer_st_failed();
         puts("    expected it to abort()");
     }
-    return t->aborts ? code != ABORTED : code != 0;
+    return t->aborts ? code != DEFER_ST_ABORTED : code != 0;
 }
 
 /* no fork here, so a debugger stays on the test */
-static int run_one(const char *name) {
-    for (size_t i = 0; i < sizeof tests / sizeof *tests; i++) {
-        const char *full = tests[i].name;
+static int defer_st_run_one(const char *name) {
+    for (size_t i = 0; i < sizeof defer_st_tests / sizeof *defer_st_tests; i++) {
+        const char *full = defer_st_tests[i].name;
         if (strcmp(full, name) && strcmp(full + strlen("test_"), name)) continue;
-        cur_ = full;
-        verbose_ = 1;
+        defer_st_cur = full;
+        defer_st_verbose = 1;
         printf("Running %s... ", full);
         fflush(stdout);
-        int rc = tests[i].fn();
+        int rc = defer_st_tests[i].fn();
         if (!rc) puts("pass");
         return rc;
     }
@@ -412,7 +412,7 @@ static int run_one(const char *name) {
     return 2;
 }
 
-static void usage(FILE *to, const char *argv0) {
+static void defer_st_usage(FILE *to, const char *argv0) {
     fprintf(to,
             "usage: %s [-v] [-l] [test_name]\n"
             "  -v, --verbose  print a line per test\n"
@@ -422,43 +422,48 @@ static void usage(FILE *to, const char *argv0) {
             argv0);
 }
 
-static int is(const char *arg, const char *short_, const char *long_) {
+static int defer_st_is(const char *arg, const char *short_, const char *long_) {
     return !strcmp(arg, short_) || !strcmp(arg, long_);
 }
 
 int defer_selftest(int argc, char **argv) {
-    const size_t n = sizeof tests / sizeof *tests;
+    const size_t n = sizeof defer_st_tests / sizeof *defer_st_tests;
     size_t nfailed = 0;
     const char *only = NULL;
 
     for (int a = 1; a < argc; a++) {
-        if (is(argv[a], "-v", "--verbose")) {
-            verbose_ = 1;
-        } else if (is(argv[a], "-l", "--list")) {
-            for (size_t i = 0; i < n; i++) puts(tests[i].name);
+        if (defer_st_is(argv[a], "-v", "--verbose")) {
+            defer_st_verbose = 1;
+        } else if (defer_st_is(argv[a], "-l", "--list")) {
+            for (size_t i = 0; i < n; i++) puts(defer_st_tests[i].name);
             return 0;
-        } else if (is(argv[a], "-h", "--help")) {
-            usage(stdout, argv[0]);
+        } else if (defer_st_is(argv[a], "-h", "--help")) {
+            defer_st_usage(stdout, argv[0]);
             return 0;
         } else if (argv[a][0] != '-' && !only) {
             only = argv[a];
         } else {
-            usage(stderr, argv[0]);
+            defer_st_usage(stderr, argv[0]);
             return 2;
         }
     }
-    if (only) return run_one(only);
+    if (only) return defer_st_run_one(only);
 
     for (size_t i = 0; i < n; i++) {
-        cur_ = tests[i].name;
-        if (verbose_) printf("Running %s... ", cur_);
-        if (run_forked(&tests[i])) nfailed++;
-        else if (verbose_) puts("pass");
+        defer_st_cur = defer_st_tests[i].name;
+        if (defer_st_verbose) printf("Running %s... ", defer_st_cur);
+        if (defer_st_run_forked(&defer_st_tests[i])) nfailed++;
+        else if (defer_st_verbose) puts("pass");
     }
     if (nfailed) printf("Self-test failed (%zu of %zu tests)\n", nfailed, n);
     else printf("Self-test passed (%zu tests)\n", n);
     return nfailed != 0;
 }
+
+/* the includer's own code comes next, so don't leave these defined */
+#undef expect
+#undef T
+#undef T_ABORTS
 
 #endif /* DEFER_SELFTEST_IMPL */
 
