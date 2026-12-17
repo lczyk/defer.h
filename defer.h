@@ -11,7 +11,8 @@
 #define DEFER_MAX 256
 #endif
 
-#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_THREADS__)
+/* the keyword is part of C11 itself, whether or not <threads.h> exists */
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L
 #define DEFER_TLS_ _Thread_local
 #else
 #define DEFER_TLS_
@@ -88,11 +89,17 @@ static void defer_next_(void) {
  * with a return. hence the digagnostic is left off for the rest of the TU. ``*/
 #pragma GCC diagnostic ignored "-Wclobbered"
 #endif
+/* with nothing pending the switch jumps straight to the real return. this skips the frame
+ * lookup and the setjmp */
 #define DEFER_RETURN_                                                           \
-    for (defer_unit_ *defer_r_ = defer_ret_(__func__, defer_here_());;)          \
-        for (; setjmp(defer_r_->jb) >= 0; defer_next_())                        \
-            while (defer_r_->done)                                               \
-                return
+    for (defer_unit_ *defer_r_ = defer_nu_ ? defer_ret_(__func__, defer_here_()) \
+                                           : &defer_noop_;;)                     \
+        switch (defer_r_->done)                                                  \
+        case 0:                                                                  \
+            for (; setjmp(defer_r_->jb) >= 0; defer_next_())                     \
+                while (defer_r_->done)                                           \
+                default:                                                         \
+                    return
 #define return DEFER_RETURN_
 #if defined(__clang__)
 #pragma clang diagnostic pop
@@ -460,7 +467,7 @@ int defer_selftest(int argc, char **argv) {
     return nfailed != 0;
 }
 
-/* the includer's own code comes next, so don't leave these defined */
+/* clean up our defs */
 #undef expect
 #undef T
 #undef T_ABORTS
